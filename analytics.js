@@ -1,0 +1,16 @@
+// Public Firebase web configuration; no administrator credentials.
+const config={apiKey:"AIzaSyAOeVdNkRQTf8r3urTznNxbtli5lOgY83M",authDomain:"omiya-works-lab.firebaseapp.com",projectId:"omiya-works-lab",storageBucket:"omiya-works-lab.firebasestorage.app",messagingSenderId:"1038595746771",appId:"1:1038595746771:web:45dd1e9d57a53616545d26",measurementId:"G-HKT0GH41EH"};
+const key='lab-analytics-consent-v1';
+const live=location.protocol==='https:' && location.hostname==='oomiyasyoukai.github.io' && location.pathname.startsWith('/omiya-works-lab/');
+let choice='', state='idle', analytics, sdk, pending;
+try{choice=localStorage.getItem(key)||''}catch{}
+const banner=document.querySelector('#analytics-banner');
+const status=document.querySelector('#analytics-status');
+function render(){const en=document.documentElement.lang==='en';banner.hidden=choice==='yes'||choice==='no';status.textContent=choice==='no'?(en?'Analytics declined.':'統計収集を拒否しています。'):choice!=='yes'?(en?'Not enabled.':'統計収集は未許可です。'):!live?(en?'Preview: no data sent.':'プレビュー：統計は送信しません。'):state==='ready'?(en?'Analytics enabled.':'統計収集を許可しています。'):state==='failed'?(en?'Analytics unavailable.':'統計機能に接続できませんでした。'):(en?'Connecting…':'接続中…');}
+window['ga-disable-'+config.measurementId]=choice!=='yes';
+async function start(){if(!live||choice!=='yes'||pending||analytics)return;state='loading';render();pending=(async()=>{try{const [a,b]=await Promise.all([import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),import('https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js')]);if(choice!=='yes')return;if(!await b.isSupported())throw Error('Unsupported');if(choice!=='yes')return;sdk=b;analytics=b.initializeAnalytics(a.initializeApp(config),{config:{allow_google_signals:false,allow_ad_personalization_signals:false,send_page_view:false}});b.setConsent({analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});b.setAnalyticsCollectionEnabled(analytics,true);b.logEvent(analytics,'page_view',{page_location:location.origin+location.pathname,page_title:document.title});state='ready';}catch(e){state='failed';console.warn('LAB analytics unavailable',e)}finally{pending=null;render()}})();}
+function choose(value){choice=value;try{localStorage.setItem(key,value)}catch{}window['ga-disable-'+config.measurementId]=value!=='yes';if(analytics){sdk.setAnalyticsCollectionEnabled(analytics,value==='yes');sdk.setConsent({analytics_storage:value==='yes'?'granted':'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});}if(value==='yes')start();render();}
+document.querySelectorAll('[data-choice]').forEach(b=>b.addEventListener('click',()=>choose(b.dataset.choice)));
+document.querySelector('#privacy-link').addEventListener('click',()=>{document.querySelector('#privacy').open=true});
+document.querySelectorAll('a[href="https://oomiyasyoukai.github.io/puzzle-museum/"]').forEach(a=>a.addEventListener('click',()=>{if(choice==='yes'&&analytics)sdk.logEvent(analytics,'game_link_click',{game_id:'puzzle_museum',lab_version:'0.3'})}));
+new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});render();start();
