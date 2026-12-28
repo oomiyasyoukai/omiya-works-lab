@@ -1,0 +1,24 @@
+{
+  "id": "./",
+  "name": "OW LAB | OMIYA WORKS",
+  "short_name": "OW LAB",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101719",
+  "theme_color": "#101719",
+  "icons": [
+    {
+      "src": "assets/ow-lab-icon-022-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/ow-lab-icon-022-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

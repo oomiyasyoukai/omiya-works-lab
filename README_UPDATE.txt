@@ -1,1 +1,1 @@
-OW LAB 0.23: overlay on 0.22. Header mark replaced with approved app icon; footer version updated. No other changes. Browser/device verification pending.
+0.24: mobile navigation and spacing, refreshed Apple touch icon URL. Apply over 0.23. Desktop and CAL.001 unchanged.
