@@ -1,2 +1,2 @@
-OW LAB 0.28 / differential update from 0.27
-Compact header, news and guide dialogs, device recommendations. No asset changes.
+OW LAB 0.29 / differential update from 0.28
+Compact auto-dismiss update notices; no asset or storage changes.
