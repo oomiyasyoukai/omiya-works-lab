@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>OW CAL.001 | OW LAB</title>
+<style>
+html{background:#fff;color:#222}
+body{margin:0;font:15px system-ui,sans-serif;text-align:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+#w{position:relative;max-width:960px;margin:auto;cursor:zoom-in}
+#w{aspect-ratio:1270/320} .zoom #w{aspect-ratio:1} #w svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+#w .top{position:absolute;inset:0;height:100%;pointer-events:none;will-change:transform}
+.zoom #w{max-width:min(100%,82vh);cursor:zoom-out}
+button{font:inherit;padding:8px 16px}
+#ctl{display:none;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center}
+.zoom #ctl{display:flex}
+#vp{display:none;font-size:13px}.verify #vp{display:block}
+table{margin:auto;border-collapse:collapse;white-space:nowrap}td,th{border:1px solid #ccc;padding:3px 7px}
+[aria-pressed=true]{background:#1d2f6b;color:#fff}
+html{background:#101719;color:#f1eee5}button{background:#1b292c;color:#f1eee5;border:1px solid #d8c7a3;border-radius:6px}html.embed body{padding:0}html.embed #w{max-width:100%;cursor:default}html.embed body>p,html.embed #ctl,html.embed #vp{display:none!important}</style><script>if(new URLSearchParams(location.search).has("embed"))document.documentElement.classList.add("embed")</script></head><body>
+<div id="w"><svg id="s" viewBox="-150 -160 1270 320" role="img" aria-label="OW LAB 機械式ロゴ"></svg></div>
+<p><button id="z">内部機構を拡大</button></p>
+<div id="ctl"><button id="p">一時停止</button><label>速度 <input id="v" type="range" min="0.05" max="1" step="0.05" value="1"> <output id="o">1.00倍</output></label><button id="ver">検証モード</button></div>
+<div id="vp"><p><button data-x="1">1倍</button> <button data-x="10">10倍</button> <button data-x="100">100倍</button></p>
+<p>受けは固定部品のため薄く表示しています。倍率は速度スライダーに掛かります。通常ロゴの外周は60秒／周、検証モードでは機構本来の回転比で表示します。</p>
+<div style="overflow-x:auto"><table><thead><tr><th>名称</th><th>歯数</th><th>理論回転数</th><th>向き</th><th>画面で1周</th><th>描画ずれ</th><th>目視</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+
+<script id="mechanism">
+// 機構計算(DOM非依存・WATCHMAKERで再利用可)。角度は度、正=時計回り
+const Mechanism=(()=>{
+const BPS=8, ESC_TEETH=20, AMP=270;
+const polar=(o,r,a)=>({x:o.x+r*Math.cos(a*Math.PI/180),y:o.y+r*Math.sin(a*Math.PI/180)});
+const axis={center:{x:0,y:0}};
+axis.barrel=polar(axis.center,97.2,-55);
+axis.third=polar(axis.center,76.5,165);
+axis.fourth=polar(axis.third,68,80);
+axis.escape=polar(axis.fourth,52,10);
+axis.idler={x:-130.8,y:123.7};
+axis.pallet=polar(axis.escape,40,0);
+axis.balance=polar(axis.escape,96,0);
+const G=(id,arbor,z,m,layer)=>({id,arbor,z,m,r:z*m/2,layer});
+const gears=[
+ G('barrel','barrel',96,1.8,1), G('cPinion','center',12,1.8,1),
+ G('cWheel','center',80,1.7,2), G('tPinion','third',10,1.7,2),
+ G('tWheel','third',75,1.6,3), G('fPinion','fourth',10,1.6,3),
+ G('fWheel','fourth',96,1.0,4), G('ePinion','escape',8,1.0,4),
+ G('fDrive','fourth',12,3,5), G('idler','idler',40,3,5)];
+const RING={z:160,m:3,r:240};
+const meshes=[['fWheel','ePinion'],['tWheel','fPinion'],['cWheel','tPinion'],['barrel','cPinion'],['fDrive','idler']];
+const g=Object.fromEntries(gears.map(q=>[q.id,q]));
+const dir=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
+// 駆動側の角度→従動側の角度(外歯車どうし)
+const fwd=(a,b,t)=>{const f=dir(axis[g[a].arbor],axis[g[b].arbor]);return f+180-(t-f)*g[a].z/g[b].z+180/g[b].z};
+// 従動側の角度→駆動側の角度
+const inv=(a,b,t)=>{const f=dir(axis[g[a].arbor],axis[g[b].arbor]);return f+(f+180+180/g[b].z-t)*g[b].z/g[a].z};
+function train(esc){
+ const fourth=inv('fWheel','ePinion',esc), third=inv('tWheel','fPinion',fourth),
+  center=inv('cWheel','tPinion',third), barrel=inv('barrel','cPinion',center),
+  idler=fwd('fDrive','idler',fourth), f=dir(axis.center,axis.idler),
+  ring=f+(idler-f)*g.idler.z/RING.z+180/RING.z;
+ return {escape:esc,fourth,third,center,barrel,idler,ring};
+}
+function state(t){
+ const beats=t*BPS,n=Math.floor(beats),k=Math.min((beats-n)/.3,1),e=k*k*(3-2*k),side=n%2?1:-1;
+ return {...train((n+e)*180/ESC_TEETH), balance:AMP*Math.sin(Math.PI*beats), pallet:side*(2*e-1)*8};
+}
+// 歯形:台形近似(backlash を大きめに取った模式歯形)
+function profile(z,r,m){
+ const p=[],s=360/z,h=Math.PI/z*180/Math.PI;
+ const half=z<=12?[.46,.40,.20]:[.56,.42,.18];
+ for(let i=0;i<z;i++){const a=i*s;
+  [[r-1.3*m,-half[0]],[r,-half[1]],[r+.85*m,-half[2]],[r+.85*m,half[2]],[r,half[1]],[r-1.3*m,half[0]]]
+  .forEach(([R,w])=>p.push(polar({x:0,y:0},R,a+w*h)));}
+ return p;
+}
+return {BPS,ESC_TEETH,AMP,axis,gears,meshes,RING,g,train,state,profile,dir};
+})();
+</script>
+
+<script id="renderer">
+(()=>{
+const M=Mechanism,A=M.axis,s=document.getElementById('s'),TAU=Math.PI*2;
+let cur=s;const el=(t,a={},p=cur)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const defs=el('defs');
+const layers=[s];
+function layer(){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('viewBox',s.getAttribute('viewBox'));n.setAttribute('class','top');n.setAttribute('aria-hidden','true');s.parentNode.appendChild(n);layers.push(n);cur=n}
+// ---- 色と反射(光源は常に左上) ----
+const C={steel:['#eef0f1','#a9adb1','#666a70','#c9ccce','#85898e','#44474d','#9b9fa3'],
+ gold:['#e4dac4','#b5a68a','#786a52','#c9bd9f','#93846a','#564b39','#a39477'],
+ side:['#9a9ea3','#3b3e44','#24262a'],gside:['#8d7f64','#4a4030','#2a241b'],
+ edge:['#ffffff','#e8eaec','#777b81','#25272b','#8d9196'],gedge:['#fff6de','#d9ccac','#776850','#2b2418','#94856a']};
+C.hard=['#f3f6fa','#939ca8','#39404a','#c6cfda','#68707b','#20252c','#88909b'];
+C.ring=['#f4f5f5','#b7b9bb','#77797c','#e1e2e3','#a3a5a7','#626467','#c4c6c8'];
+const stops=(g,c)=>c.forEach((x,i)=>el('stop',{offset:i/(c.length-1),'stop-color':x},g));
+let uid=0;
+// 中心基準の線形グラデーション(回転部品は逆回転させて光の向きを固定)
+function lg(c,r,key){const id='g'+uid++,g=el('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:-r*.72,y1:-r*.72,x2:r*.72,y2:r*.72},defs);stops(g,c);if(key)(spin[key]=spin[key]||[]).push([g,'']);return `url(#${id})`}
+function bg(c,x1,y1,x2,y2){const id='g'+uid++,g=el('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1,y1,x2,y2},defs);stops(g,c);return `url(#${id})`}
+function rg(c,key,fx=.32,fy=.28){const id='g'+uid++,g=el('radialGradient',{id,cx:.5,cy:.5,r:.55,fx,fy},defs);stops(g,c);if(key)(spin[key]=spin[key]||[]).push([g,' .5 .5']);return `url(#${id})`}
+const rot={},spin={},add=(k,e)=>(rot[k]=rot[k]||[]).push(e);
+// ---- 研磨テクスチャ(起動時に一度だけ canvas で生成) ----
+let seed=7;const R=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);return c.toDataURL()}
+function pat(url,x,y,w,h,extra={}){const id='p'+uid++,p=el('pattern',{id,x,y,width:w,height:h,patternUnits:'userSpaceOnUse',...extra},defs);el('image',{href:url,width:w,height:h,preserveAspectRatio:'none'},p);return `url(#${id})`}
+const ink=(x,a)=>x.strokeStyle=R()<.52?`rgba(255,255,255,${a*R()})`:`rgba(18,20,26,${a*R()*.8})`;
+const grain=pat(tex(384,384,(x,w)=>{x.lineWidth=.6;for(let i=0;i<4200;i++){const a=R()*w,b=R()*w,l=6+R()*46;ink(x,.3);for(const dx of [0,-w]){x.beginPath();x.moveTo(a+dx,b);x.lineTo(a+dx+l,b);x.stroke()}}}),0,0,256,256,{patternTransform:'rotate(-32)'});
+const circular=pat(tex(1024,1024,x=>{x.translate(512,512);x.lineWidth=.8;for(let i=0;i<2600;i++){const r=300+R()*210,a=R()*TAU;ink(x,.42);x.beginPath();x.arc(0,0,r,a,a+.2+R()*1.3);x.stroke()}}),-290,-290,580,580);
+const sunURL=tex(512,512,x=>{x.translate(256,256);x.lineWidth=.7;for(let i=0;i<1100;i++){const a=R()*TAU;ink(x,.5);x.beginPath();x.moveTo(20*Math.cos(a),20*Math.sin(a));x.lineTo(256*Math.cos(a+.012),256*Math.sin(a+.012));x.stroke()}});
+// ペルラージュ:研磨痕の円を順に重ねる
+const perl=pat(tex(960,960,(x,w)=>{x.fillStyle='#989a9e';x.fillRect(0,0,w,w);const d=36;
+ for(let j=0,row=0;j<w+d;j+=d*.72,row++)for(let i=(row%2)*d/2;i<w+d;i+=d){
+  const g=x.createLinearGradient(i-d*.6,j-d*.6,i+d*.6,j+d*.6);g.addColorStop(0,'#c4c6c8');g.addColorStop(.5,'#989ba0');g.addColorStop(1,'#73767c');
+  x.fillStyle=g;x.beginPath();x.arc(i,j,d*.66,0,TAU);x.fill();x.lineWidth=.8;
+  for(let k=0;k<46;k++){const a=R()*TAU;ink(x,.55);x.beginPath();x.arc(i+(R()-.5)*3,j+(R()-.5)*3,R()*d*.64,a,a+.5+R()*2);x.stroke()}}}),-240,-240,480,480);
+// コート・ド・ジュネーブ:丸みのある畝と弧状の切削痕
+const cotes=pat(tex(96,384,(x,w,h)=>{const g=x.createLinearGradient(0,0,w,0);
+ [[0,'#5f636a'],[.05,'#8d9197'],[.34,'#e3e4e5'],[.5,'#c6c8ca'],[.82,'#93979c'],[1,'#6c7076']].forEach(a=>g.addColorStop(...a));x.fillStyle=g;x.fillRect(0,0,w,h);x.lineWidth=.7;
+ for(let y=-60;y<h+60;y+=2.2){ink(x,.34);x.beginPath();x.moveTo(0,y+26);x.quadraticCurveTo(w/2,y-24+R()*3,w,y+26);x.stroke()}}),0,0,34,136,{patternTransform:'rotate(-38)'});
+// ---- 部品描画 ----
+const circ=r=>`M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
+const poly=p=>'M'+p.map(q=>q.x.toFixed(2)+' '+q.y.toFixed(2)).join('L')+'Z';
+const path=(d,fill,p=cur,x={})=>el('path',{d,fill,'fill-rule':'evenodd','stroke-linejoin':'round',...x},p);
+const at=(o,p=cur,dx=0,dy=0)=>el('g',{transform:`translate(${o.x+dx} ${o.y+dy})`},p);
+const O={x:0,y:0};
+// 回転する厚板:影2層+側面2層+上面+面取り
+function solid(key,o,d,r,c,side,edge,depth=3.2,p=cur){
+ const layer=(dx,dy,fill,x)=>{const g=el('g',{},at(o,p,dx,dy));add(key,g);path(d,fill,g,x);return g};
+ layer(depth*2.8,depth*3.6,'#0b0c10',{opacity:.14});layer(depth*1.8,depth*2.3,'#0b0c10',{opacity:.24});
+ const sf=lg(C[side],r,key);layer(depth*.66,depth*.9,C[side][2]);layer(depth*.33,depth*.45,sf);
+ const g=layer(0,0,lg(C[c],r,key));path(d,'none',g,{stroke:lg(C[edge],r,key),'stroke-width':r>30?1.6:1.2});if(r>30)path(d,'none',g,{stroke:'#1a150c','stroke-width':.45,opacity:.55,transform:'scale(.992)'});return g}
+// 固定の扇形反射(放射研磨の光)
+function sheen(o,r0,r1,p=cur){const g=at(o,p);const seg=(a,w,f,op)=>{for(const k of [1,.55,.22]){const h=w*k,P=(r,t)=>`${(r*Math.cos(t)).toFixed(1)} ${(r*Math.sin(t)).toFixed(1)}`;
+ path(`M${P(r1,a-h)}A${r1} ${r1} 0 0 1 ${P(r1,a+h)}L${P(r0,a+h)}A${r0} ${r0} 0 0 0 ${P(r0,a-h)}Z`,f,g,{opacity:op})}};
+ seg(-2.3,.5,'#fff',.14);seg(.84,.45,'#fff',.08);seg(-.7,.55,'#101218',.12);seg(2.4,.55,'#101218',.12)}
+function jewel(o,r=5,p=cur){const g=at(o,p);
+ el('circle',{cx:1.5,cy:2.5,r:r*2.15,fill:'#08090c',opacity:.35},g);
+ path(circ(r*2.1),lg(C.gedge,r*2.1),g);path(circ(r*1.8),lg(C.gold,r*1.8),g);path(circ(r*1.36),lg([...C.gedge].reverse(),r*1.4),g);
+ path(circ(r*1.12),rg(['#e2435c','#a70e2d','#640018','#29000b'],0,.4,.36),g,{stroke:'#240008','stroke-width':.6});
+ path(`M${-r*.75} ${r*.25}Q${r*.15} ${r*1.05} ${r*.82} ${r*.05}Q${r*.2} ${r*.62} ${-r*.75} ${r*.25}Z`,'#ff7a78',g,{opacity:.55});
+ el('circle',{r:r*1.08,fill:rg(['rgba(255,120,130,.75)','rgba(255,60,80,.15)','rgba(255,60,80,0)'],0,.68,.72)},g);
+ el('circle',{r:r*.34,fill:'#21000a',opacity:.6},g);el('circle',{r:r*.34,fill:'none',stroke:'#ff8d99','stroke-width':r*.08,opacity:.55},g);
+ el('circle',{cx:r*.45,cy:r*.5,r:r*.11,fill:'#ffd0d4',opacity:.8},g);
+ el('ellipse',{cx:-r*.42,cy:-r*.46,rx:r*.3,ry:r*.17,fill:'#fff',opacity:.85,transform:`rotate(-45 ${-r*.42} ${-r*.46})`},g)}
+function screw(x,y,r=8,a=0,p=cur,key){const g=at({x,y},p);
+ el('circle',{cx:1,cy:1.6,r:r+2.4,fill:'#08090c',opacity:.3},g);
+ path(circ(r+2.4),rg(['#3a3d43','#85898f','#d5d7da'],key,.66,.7),g);
+ path(circ(r),rg(['#8b9fd0','#2a458a','#101e52','#050a24'],key),g,{stroke:'#060a1c','stroke-width':.8});
+ path(circ(r*.82),'none',g,{stroke:'#8ea6e0','stroke-width':.5,opacity:.45});
+ path(circ(r*.96),'none',g,{stroke:'#c3d0f4','stroke-width':r*.07,opacity:.5,'stroke-dasharray':`${r*1.6} ${r*5}`,'stroke-dashoffset':-r*3.1});
+ const n=el('g',{transform:`rotate(${a})`},g);path(`M${-r} ${-r*.23}H${r}`,'none',n,{stroke:'#02030d','stroke-width':r*.08});path(`M${-r} ${-r*.16}H${r}V${r*.16}H${-r}Z`,'#03061a',n);path(`M${-r*.95} ${r*.2}H${r*.95}`,'none',n,{stroke:'#90a4dc','stroke-width':r*.08,opacity:.8})}
+// ---- 地板 ----
+el('circle',{r:240,fill:'#4b4e54'});path(circ(236),perl);path(circ(236),bg(['#ffffff55','#ffffff00','#00000000','#05060a70'],-170,-170,170,170));
+for(let i=0;i<4;i++)path(circ(236-i*3),'none',cur,{stroke:'#05060a','stroke-width':3,opacity:.3-i*.07});
+layer();
+// ---- 輪列 ----
+function gear(id){const q=M.g[id],o=A[q.arbor],P=(r,t)=>`${(r*Math.cos(t)).toFixed(1)} ${(r*Math.sin(t)).toFixed(1)}`;
+ let d=poly(M.profile(q.z,q.r,q.m));const a=q.r*.24,b=q.r-q.m*4-3;
+ if(q.z>24)for(let i=0;i<5;i++){const t=i*TAU/5;d+=`M${P(b,t+.09)}A${b} ${b} 0 0 1 ${P(b,t+1.17)}L${P(a,t+1)}A${a} ${a} 0 0 0 ${P(a,t+.26)}Z`}
+ const pin=q.z<=12,g=solid(q.arbor,o,d,q.r,pin?'steel':'gold',pin?'side':'gside',pin?'edge':'gedge',pin?2.4:3);
+ path(d,pat(sunURL,-q.r,-q.r,q.r*2,q.r*2),g,{opacity:.6});
+ const mk=el('g',{},at(o));add(q.arbor,mk);
+ if(q.z>24){const r0=q.r-q.m*4-2,r1=q.r-q.m*1.8,arc=(a0,a1,f,op)=>path(`M${P(r1,a0)}A${r1} ${r1} 0 0 1 ${P(r1,a1)}L${P(r0,a1)}A${r0} ${r0} 0 0 0 ${P(r0,a0)}Z`,f,mk,{opacity:op});
+  arc(0,.3,'#fff8e2',.55);arc(.3,.55,'#2b2316',.4);
+  path(circ(Math.max(1.8,q.r*.035)),'#1d2f6b',mk,{transform:`translate(${q.r*.16} 0)`,stroke:'#cdd3e6','stroke-width':.8})}
+ if(q.z>24){const rim=q.r-q.m*1.6-1;sheen(o,b,rim);const f=at(o);
+  for(const [r,w] of [[rim,1.4],[b,1.8]]){path(circ(r),'none',f,{stroke:bg(['#2e271b','#8a7b60','#fff3d8'],-r*.7,-r*.7,r*.7,r*.7),'stroke-width':w})}}
+}
+['barrel','cPinion','cWheel','tPinion','tWheel','fPinion','fWheel','ePinion','fDrive','idler'].forEach(gear);
+// 香箱ふた
+{solid('barrel',A.barrel,circ(52),52,'steel','side','edge',3.6);const g=at(A.barrel);path(circ(50),pat(sunURL,-52,-52,104,104),g,{opacity:.75});sheen(A.barrel,12,50);
+ for(const r of [48,19])path(circ(r),'none',g,{stroke:bg(C.edge,-r*.7,-r*.7,r*.7,r*.7),'stroke-width':1.6});screw(0,0,12,30,g);
+ for(let i=0;i<3;i++)screw(33*Math.cos(i*TAU/3+2.6),33*Math.sin(i*TAU/3+2.6),4.5,i*60,g,'barrel');
+ path('M-40 -12A42 42 0 0 1 -12 -40','none',g,{stroke:'#fff','stroke-width':7,opacity:.45,'stroke-linecap':'round'})}
+// ガンギ車・アンクル
+{let d='';for(let i=0;i<M.ESC_TEETH;i++){const a=i*TAU/M.ESC_TEETH;for(const [r,t] of [[21,0],[30,.2],[27,.25]])d+=(d?'L':'M')+(r*Math.cos(a+t))+' '+(r*Math.sin(a+t))}
+ d+='Z'+circ(16);for(let i=0;i<4;i++){const a=i*TAU/4;d+=`M${Math.cos(a+.3)*7} ${Math.sin(a+.3)*7}L${Math.cos(a+.2)*14} ${Math.sin(a+.2)*14}A14 14 0 0 1 ${Math.cos(a+1.37)*14} ${Math.sin(a+1.37)*14}L${Math.cos(a+1.27)*7} ${Math.sin(a+1.27)*7}Z`}
+ const g=solid('escape',A.escape,d,30,'hard','side','edge',2.6);
+ path(d,pat(sunURL,-31,-31,62,62),g,{opacity:.8});path(d,pat(sunURL,-9,-37,56,56),g,{opacity:.25});
+ let f='';for(let i=0;i<M.ESC_TEETH;i++){const a=i*TAU/M.ESC_TEETH;f+=`M${21*Math.cos(a)} ${21*Math.sin(a)}L${29.4*Math.cos(a+.2)} ${29.4*Math.sin(a+.2)}`}
+ path(f,'none',g,{stroke:lg(['#ffffff','#dfe8f2','#6d7681','#f4f8ff','#59616c'],30,'escape'),'stroke-width':.8});
+ for(const [r,w] of [[18.5,.8],[15,1.2]])path(circ(r),'none',g,{stroke:lg([...C.edge].reverse(),r,'escape'),'stroke-width':w})}
+{const g=solid('pallet',A.pallet,'M-24 -22L-15 -26L-4 -8L8 -5H36L45 -10V-4L38 0L45 4V10L36 5H8L-4 8L-15 26L-24 22L-9 0Z',40,'steel','side','edge',2);
+ for(const y of [-24,24]){path(`M-25 ${y-3}L-16 ${y-6}L-13 ${y+2}L-22 ${y+5}Z`,rg(['#ff6b7e','#b50f30','#5a0016'],0,.65,.7),g,{stroke:'#ff9aa8','stroke-width':.6,opacity:.82});
+ path(`M-23.5 ${y-2.6}L-17 ${y-4.6}L-18.5 ${y-1}Z`,'#fff',g,{opacity:.6});path(`M-21 ${y+3.4}L-14.5 ${y+1}`,'none',g,{stroke:'#ffc2ca','stroke-width':.8,opacity:.8})}jewel(O,3,g)}
+layer();
+// ---- 受け ----
+function bridge(d,x1,y1,x2,y2){
+ for(const [dx,dy,o] of [[13,17,.1],[10,13,.14],[7,9,.22]])path(d,'#090a0e',cur,{opacity:o,transform:`translate(${dx} ${dy})`});
+ const wall=bg(['#8b8f95','#45484e','#222429'],x1,y1,x2,y2);for(let i=5;i>0;i--)path(d,i>3?'#26282d':wall,cur,{transform:`translate(${i*.75} ${i})`});
+ path(d,cotes);path(d,bg(['#ffffff66','#ffffff00','#20222a22','#ffffff2a','#0c0e1466'],x1,y1,x2,y2));
+ const id='c'+uid++;path(d,'#000',el('clipPath',{id},defs));const g=el('g',{'clip-path':`url(#${id})`});
+ path(d,'none',g,{stroke:bg(C.edge,x1,y1,x2,y2),'stroke-width':9});
+ path(d,'none',g,{stroke:'#30333a','stroke-width':1,opacity:.55,transform:'translate(0 0)'});
+ path(d,'none',cur,{stroke:'#2a2c31','stroke-width':.9})}
+bridge('M-205 -95C-150 -190 -30 -225 75 -205C40 -185 15 -165 5 -135C-10 -90 25 -35 12 4C0 30 -45 10 -55 -30C-75 -85 -140 -70 -205 -95Z',-150,-200,20,10);
+bridge('M95 -195C165 -170 215 -100 222 -20C190 -45 150 -50 118 -30C80 -10 40 -70 56 -92C75 -115 105 -140 95 -195Z',70,-170,200,-30);
+bridge('M-222 18C-170 0 -100 -5 -73 12C-55 30 -75 50 -105 45C-150 35 -180 70 -212 85Z',-200,0,-100,70);
+[A.center,A.barrel,A.third].forEach(o=>jewel(o,o===A.barrel?4.5:6));
+jewel(A.fourth,5);jewel(A.idler,5);jewel(A.escape,4);
+[[-175,-118],[40,-197],[195,-55],[122,-150],[-198,38],[-25,-10]].forEach(([x,y],i)=>screw(x,y,8,i*47));
+// 刻印
+const groove=bg(['#121318','#3d4047','#777a81'],0,-200,0,-50);
+function engrave(t,d,z,sp){const id='e'+uid++;path(d,'none',defs,{id});
+ [[-.7,-.9,'#0c0d11',.9,0],[.8,1.1,'#ffffff',1,0],[0,0,groove,1,0],[.15,.35,'none',.55,.35]].forEach(([dx,dy,fill,opacity,w])=>{
+ const x=el('text',{transform:`translate(${dx} ${dy})`,'text-anchor':'middle','font-family':'Georgia,"Times New Roman",serif','font-size':z,'letter-spacing':sp,fill,opacity,class:'eng',...(w?{stroke:'#d5d8de','stroke-width':w}:{})});
+ el('textPath',{href:'#'+id,startOffset:'50%'},x).textContent=t})}
+engrave('OW CAL.001','M-160 -112Q-100 -174 24 -178',20,1.2);engrave('OMIYA WORKS','M-140 -92Q-88 -144 12 -152',11,1.6);
+engrave('28,800 VPH','M100 -127Q158 -114 194 -68',11,.6);engrave('2026','M88 -100Q128 -98 166 -68',12,2);
+layer();
+// ---- テンプ ----
+{const rim=circ(64)+circ(55)+'M-55.5 -4H55.5V4H-55.5Z';
+ solid('bal',A.balance,circ(64)+circ(55),64,'gold','gside','gedge',3);
+ const g=solid('bal',A.balance,'M-56 -4H56V4H-56Z',60,'gold','gside','gedge',2);
+ for(let i=0;i<10;i++){const a=(i+.5)*TAU/10;screw(66*Math.cos(a),66*Math.sin(a),3.5,a*57,g,'bal')}
+ path(circ(13),lg(C.steel,13,'bal'),g,{stroke:'#33363c'});el('circle',{cx:9,cy:0,r:3,fill:'#9c0c2b',stroke:'#ff8b96','stroke-width':.6},g)}
+const hs=path('','none',at(A.balance,cur,2,3),{stroke:'#05070f','stroke-width':1.5,opacity:.35});
+const hair=path('','none',at(A.balance),{stroke:'#2b4680','stroke-width':1.35});
+const hl=path('','none',at(A.balance,cur,-.3,-.4),{stroke:'#9db2df','stroke-width':.4,opacity:.75});
+layer();
+bridge(`M${A.balance.x-8} ${A.balance.y-12}C130 70 175 50 205 65C210 95 195 120 175 135C160 105 130 110 ${A.balance.x-8} ${A.balance.y+12}Z`,100,60,200,135);
+jewel(A.balance,6);screw(187,88,8,20);
+layer();
+// ---- 外周の輪(切削ステンレス) ----
+// Scale all existing movement layers together; preserve gear geometry and timing.
+const movementScale=.54;
+// Keep the circular movement seated beneath the full 480px ring opening.
+// All layers share the same origin and are clipped to the same concentric seat.
+const seat=el('clipPath',{id:'movementSeat020',clipPathUnits:'userSpaceOnUse'},defs);
+el('circle',{cx:0,cy:0,r:240},seat);
+for(const n of layers){const g=el('g',{transform:`scale(${movementScale})`,'clip-path':'url(#movementSeat020)'},n);for(const child of Array.from(n.children)){if(child!==g&&child.tagName.toLowerCase()!=='defs')g.appendChild(child)}}
+// Decorative ring uses the approved PNG and the opening's exact central pixel.
+const ringGroup=el('g',{},at(O));add('ring',ringGroup);
+const ringVisual=el('g',{},ringGroup);
+const ringSource='assets/ring-cracked-021.png';
+el('image',{href:ringSource,x:-276,y:-276,width:552,height:552},ringVisual);
+// Stationary metal reflection: clipped by the moving ring's alpha, never by the clock.
+const ringDefs=el('defs',{},cur);
+const ringLight=el('linearGradient',{id:'ringShade019',gradientUnits:'userSpaceOnUse',x1:0,y1:-276,x2:0,y2:276},ringDefs);
+[[0,0],[.40,0],[.51,.06],[.60,.24],[.69,.19],[.79,.075],[.91,0],[1,0]].forEach(([offset,opacity])=>el('stop',{offset,'stop-color':'#0a0d0f','stop-opacity':opacity},ringLight));
+const ringMask=el('mask',{id:'ringAlpha019',maskUnits:'userSpaceOnUse',maskContentUnits:'userSpaceOnUse',x:-280,y:-280,width:560,height:560,style:'mask-type:alpha'},ringDefs);
+const ringMaskImage=el('image',{href:ringSource,x:-276,y:-276,width:552,height:552},ringMask);
+el('rect',{x:-276,y:-276,width:552,height:552,fill:'url(#ringShade019)',mask:'url(#ringAlpha019)','pointer-events':'none'},cur);
+const logoGroups=layers.map(n=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');for(const child of Array.from(n.children)){if(child.tagName.toLowerCase()!=='defs')g.appendChild(child)}n.appendChild(g);g.setAttribute('transform','scale(.505)');return g});
+layer();
+// ---- Original cracked steel wordmark ----
+{const word=el('g',{id:'word'});el('image',{href:'assets/w-lab-cracked-017.png',x:151,y:-133,width:944.7,height:261.1,preserveAspectRatio:'xMidYMid meet'},word);}
+// ---- 操作と描画ループ(従来どおり) ----
+const still=matchMedia('(prefers-reduced-motion: reduce)');
+let t=0,ringTime=0,last=0,speed=1,mult=1,verify=false,paused=still.matches,visible=true,raf=0,zoom=false;
+const $=id=>document.getElementById(id);
+const prev={};
+function draw(){const q=M.state(t),skip={};
+ for(const k in rot){const v=k==='bal'?q.balance:q[k];if(Math.abs(v-prev[k])<.1)skip[k]=1;else prev[k]=v}
+ for(const k in rot){if(k==='bal'||skip[k])continue;const v=`rotate(${(q[k]%360).toFixed(3)})`;rot[k].forEach(e=>e.setAttribute('transform',v))}
+ // Normal branding: independent clockwise 60-second turn. Verification shows the original geared ring.
+ ringVisual.setAttribute('transform',`rotate(${verify?0:(ringTime*6-(prev.ring%360))%360})`);
+ ringMaskImage.setAttribute('transform',`rotate(${verify?(prev.ring%360):(ringTime*6)%360})`);
+ rot.bal.forEach(e=>e.setAttribute('transform',`rotate(${q.balance.toFixed(2)})`));
+ for(const k in spin){if(skip[k])continue;const a=-((k==='bal'?q.balance:q[k])%360);spin[k].forEach(([g,c])=>g.setAttribute('gradientTransform',`rotate(${a.toFixed(2)}${c})`))}
+ let d='';const tw=q.balance*Math.PI/180;for(let i=0;i<=200;i++){const u=i/200,r=10+u*(34+2.5*Math.sin(tw/3)*Math.sin(Math.PI*u)),a=u*TAU*7+(1-u)*tw;d+=(i?'L':'M')+(r*Math.cos(a)).toFixed(1)+' '+(r*Math.sin(a)).toFixed(1)}
+ hair.setAttribute('d',d);hs.setAttribute('d',d);hl.setAttribute('d',d)}
+function loop(now){if(last){t+=Math.min(now-last,100)/1000*speed*mult;ringTime+=(now-last)/1000;}last=now;draw();if(verify&&now-shown>250){shown=now;report()}raf=requestAnimationFrame(loop)}
+function sync(){const run=!paused&&visible&&!document.hidden;
+ if(run&&!raf){last=0;raf=requestAnimationFrame(loop)}else if(!run&&raf){cancelAnimationFrame(raf);raf=0}
+ $('p').textContent=paused?'再開':'一時停止'}
+function setZoom(z){zoom=z;if(!z&&verify)setVerify(false);document.body.classList.toggle('zoom',z);layers.forEach(n=>n.setAttribute('viewBox',z?'-280 -280 560 560':'-150 -160 1270 320'));logoGroups.forEach(g=>g.setAttribute('transform',z?'scale(1)':'scale(.505)'));$('word').style.display=z?'none':'';$('z').textContent=z?'ロゴ表示に戻る':'内部機構を拡大'}
+$('z').onclick=s.onclick=()=>{if(!document.documentElement.classList.contains('embed'))setZoom(!zoom)};
+// ---- 検証モード ----
+let shown=0;
+const sum=M.meshes,ROWS=[['香箱車','barrel',96],['二番カナ','center',12],['二番車','center',80],['三番カナ','third',10],['三番車','third',75],['四番カナ','fourth',10],['四番車','fourth',96],['ガンギカナ','escape',8],['ガンギ車','escape',20],['伝達車','fourth',12],['中間車','idler',40],['外周内歯','ring',160]];
+// 理論値(回/時)は歯数比だけから算出し、機構計算とは独立させる
+const TH={escape:720};TH.fourth=-TH.escape*8/96;TH.third=-TH.fourth*10/75;TH.center=-TH.third*10/80;TH.barrel=-TH.center*12/96;TH.idler=-TH.fourth*12/40;TH.ring=TH.idler*40/160;
+layer();const tags=cur;tags.style.display='none';
+[['香箱','barrel'],['二番','center'],['三番','third'],['四番・伝達車','fourth'],['ガンギ','escape'],['中間車','idler']].forEach(([n,k])=>{
+ el('text',{x:A[k].x,y:A[k].y-13,'text-anchor':'middle','font-size':13,'font-weight':'bold',fill:'#0b1b55',stroke:'#fff','stroke-width':3.5,'paint-order':'stroke'}).textContent=n+(TH[k]>0?' ↻':' ↺')});
+el('text',{x:0,y:-246,'text-anchor':'middle','font-size':14,'font-weight':'bold',fill:'#0b1b55',stroke:'#fff','stroke-width':4,'paint-order':'stroke'}).textContent='外周内歯 ↻';
+function report(){const q=M.state(t);
+ $('rows').innerHTML=ROWS.map(([n,k,z])=>{const v=TH[k],dom=parseFloat(rot[k][0].getAttribute('transform').slice(7)),diff=Math.abs(((dom-q[k])%360+540)%360-180),sync=rot[k].every(e=>e.getAttribute('transform')===rot[k][0].getAttribute('transform')),
+  step=Math.abs(v*mult*speed)*.1/60,alias=step>180/z;
+  return `<tr><td>${n}</td><td>${z}</td><td>${Math.abs(v)<60?Math.abs(v)+' 回/時':Math.abs(v)/60+' 回/分'}</td><td>${v>0?'時計':'反時計'}</td><td>${(3600/Math.abs(v)/mult/speed).toPrecision(3)} 秒</td><td>${diff.toFixed(2)}°${sync?'':' 非同期'}</td><td>${alias?'コマ送りで見かけ不正確':'判別可'}</td></tr>`}).join('')}
+function setVerify(on){verify=on;draw();mult=1;document.body.classList.toggle('verify',on);tags.style.display=on?'':'none';
+ [2,4].forEach(i=>layers[i].style.opacity=on?.18:1);$('ver').textContent=on?'検証モードを終了':'検証モード';pick(1);if(on)report()}
+function pick(m){mult=m;document.querySelectorAll('[data-x]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.x===m));if(verify)report()}
+$('ver').onclick=()=>setVerify(!verify);
+document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>pick(+b.dataset.x));
+window.OW={get t(){return t},get ringTime(){return ringTime},rot,TH};
+$('p').onclick=()=>{paused=!paused;sync()};
+$('v').oninput=e=>{speed=+e.target.value;$('o').textContent=speed.toFixed(2)+'倍'};
+document.addEventListener('visibilitychange',sync);
+if(window.IntersectionObserver)new IntersectionObserver(e=>{visible=e[0].isIntersecting;sync()}).observe(s);
+still.addEventListener&&still.addEventListener('change',e=>{paused=e.matches;sync()});
+draw();sync();
+})();
+</script></body></html>
