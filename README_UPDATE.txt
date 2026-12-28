@@ -1,1 +1,1 @@
-0.24: mobile navigation and spacing, refreshed Apple touch icon URL. Apply over 0.23. Desktop and CAL.001 unchanged.
+OW LAB 0.25 / Apply over 0.24. Mobile spacing only. Existing assets and settings retained. Browser rendering not tested.
